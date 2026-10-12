@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { Geist, Geist_Mono } from "next/font/google"
 import "./globals.css"
 import { Analytics } from "@vercel/analytics/next"
+import { SiteNotice } from "@/components/site-notice"
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -32,6 +33,7 @@ export default function RootLayout({
         style={{ backgroundColor: "#46ecd5" }}
       >
         {children}
+        <SiteNotice />
         <Analytics />
       </body>
     </html>
