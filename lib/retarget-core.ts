@@ -238,9 +238,11 @@ const CONTROL_BONES = new Set(["全ての親", "センター", "下半身"])
  * clavicles off Neck, puts the legs under 上半身 and the arms under 首, and both
  * then swing with the chest.
  *
- * Only the joints where sources actually differ are pinned. Anatomy forces the
- * rest — a knee is under a thigh in every rig — and the source walk gets those
- * right. The helper bones in the real chain (腰, グルーブ, 腰キャンセル*, 肩P/肩C)
+ * Every mapped bone is pinned, limbs included: some files carry no hierarchy at
+ * all for their deform bones — a Biped exported beside its XMD_CTRL control rig
+ * writes every BIP01_* as a root, baked in world space — and an unpinned elbow
+ * there finds no parent and writes its WORLD rotation as its local. The helper
+ * bones in the real chain (腰, グルーブ, 腰キャンセル*, 肩P/肩C, 足D, 腕捩, 手捩)
  * are never animated here, so the effective parent skips them. A pin that the
  * clip does not map falls through to the next one up, which is how a rig with no
  * chest joint lands its shoulders on 上半身. センター terminates the walk: it
@@ -251,10 +253,28 @@ const MMD_PARENT: Record<string, string> = {
   上半身: "センター",
   上半身2: "上半身",
   首: "上半身2",
-  左肩: "上半身2",
-  右肩: "上半身2",
-  左足: "下半身",
-  右足: "下半身",
+  頭: "首",
+  ...Object.fromEntries(
+    (["左", "右"] as const).flatMap((s) => [
+      [`${s}肩`, "上半身2"],
+      [`${s}腕`, `${s}肩`],
+      [`${s}ひじ`, `${s}腕`],
+      [`${s}手首`, `${s}ひじ`],
+      [`${s}親指０`, `${s}手首`],
+      [`${s}親指１`, `${s}親指０`],
+      [`${s}親指２`, `${s}親指１`],
+      ...["人指", "中指", "薬指", "小指"].flatMap((f) => [
+        [`${s}${f}１`, `${s}手首`],
+        [`${s}${f}２`, `${s}${f}１`],
+        [`${s}${f}３`, `${s}${f}２`],
+      ]),
+      [`${s}足`, "下半身"],
+      [`${s}ひざ`, `${s}足`],
+      [`${s}足首`, `${s}ひざ`],
+      [`${s}足先EX`, `${s}足首`],
+      [`${s}つま先`, `${s}足先EX`],
+    ]),
+  ),
 }
 
 /* ============================================================================
