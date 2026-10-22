@@ -30,7 +30,7 @@ export default function RootLayout({
     <html lang="en" className="dark w-full m-0 p-0">
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased w-full m-0 p-0`}
-        style={{ backgroundColor: "#46ecd5" }}
+        style={{ backgroundColor: "#f3e8ff" }}
       >
         {children}
         <SiteNotice />

@@ -43,11 +43,65 @@ const USE_DEFAULT_ASSETS = !NO.includes((process.env.NEXT_PUBLIC_USE_DEFAULT_ASS
  */
 const ASSETS = process.env.NODE_ENV === "production" ? "https://assets.reze.one/demo/reze-rig" : ""
 
-/** Fill the gaps in the engine's built-in CN name hints for the Thoth PMX
- *  (grouping mirrors reze-design's hand-authored scene doc for this model). */
+/** reze-design's demo grouping for this model, material for material. The
+ *  engine's built-in graphs are reze-design's AG set, so the same groups wear
+ *  the same shaders. */
 const REZE_STYLE_OVERRIDES: MaterialPresetMap = {
   body: ["skin"],
+  cloth_smooth: ["shirt", "shorts", "ribbon", "bozi", "cloth01", "cloth01.001"],
+  cloth_rough: ["Rubber", "Leather"],
   stockings: ["socks"],
+  hair: ["头发"],
+  face: ["face01", "唇", "齿", "口腔", "舌"],
+  eye: ["目白", "瞳1", "瞳2", "eyebrow", "eyelash", "eyelash_crease"],
+}
+
+/** sRGB hex → linear light, as reze-design hands colours to the engine. */
+function linearHex(hex: string): Vec3 {
+  const n = parseInt(hex.slice(1), 16)
+  const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))
+  return new Vec3(lin(((n >> 16) & 0xff) / 255), lin(((n >> 8) & 0xff) / 255), lin((n & 0xff) / 255))
+}
+
+/** sRGB hex → display-space Vec3, which is what the background takes. */
+function srgbHex(hex: string): Vec3 {
+  const n = parseInt(hex.slice(1), 16)
+  return new Vec3(((n >> 16) & 0xff) / 255, ((n >> 8) & 0xff) / 255, (n & 0xff) / 255)
+}
+
+/** reze-design's light from azimuth/elevation in degrees. */
+function sunDirection(azimuth: number, elevation: number): Vec3 {
+  const az = (azimuth * Math.PI) / 180
+  const el = (elevation * Math.PI) / 180
+  return new Vec3(-Math.cos(el) * Math.sin(az), -Math.sin(el), -Math.cos(el) * Math.cos(az))
+}
+
+/** reze-design's demo scene without its background effects. The view
+ *  transform, grade and physics there are the engine's defaults. */
+const SCENE = {
+  background: srgbHex("#f3e8ff"),
+  // 160 units square, fading out radially from a fifth of the way to its edge.
+  ground: {
+    diffuseColor: linearHex("#ed6aff"),
+    gridLineColor: linearHex("#fafaf9"),
+    gridLineOpacity: 0.4,
+    opacity: 0.48,
+    width: 160,
+    height: 160,
+    fadeStart: 16,
+    fadeEnd: 80,
+  },
+  world: { color: linearHex("#ed6aff"), strength: 0.66 },
+  sun: { color: linearHex("#ffffff"), strength: 0.64, direction: sunDirection(205, 21) },
+  sunSoftness: 0.15,
+  bloom: { color: linearHex("#ffc9c9") },
+  // The orbit centre rides センター, so a travelling motion stays in frame;
+  // `followOffset` is measured from that bone.
+  camera: { distance: 33, alpha: Math.PI, beta: Math.PI / 2.5, fov: Math.PI / 4, followOffset: new Vec3(0, 3, 0) },
+}
+
+function followModel(engine: Engine, model: Model): void {
+  engine.setCameraFollow(model, "センター", SCENE.camera.followOffset, 0.15)
 }
 
 export default function Home() {
@@ -183,6 +237,7 @@ export default function Home() {
       const model = await engine.loadModel(key, { files, pmxFile })
       modelRef.current = model
       currentModelKeyRef.current = key
+      followModel(engine, model)
       await engine.autoStyleGroups(key)
       await new Promise((r) => requestAnimationFrame(r))
       targetPositionsRef.current = measureTargetPositions((n) => model.getBoneWorldPosition(n))
@@ -217,23 +272,22 @@ export default function Home() {
   const initEngine = useCallback(async () => {
     if (canvasRef.current) {
       try {
-        // Teal studio: teal-300 #46ecd5 backdrop, teal-700 ground. White
-        // world+sun; background is display-space sRGB.
         const engine = new Engine(canvasRef.current, {
-          world: { color: new Vec3(1, 1, 1), strength: 0.3 },
-          sun: { color: new Vec3(1, 1, 1), strength: 2.0, direction: new Vec3(0.395, -0.358, 0.846) },
-          background: new Vec3(0.275, 0.925, 0.835),
-          camera: { distance: 35, target: new Vec3(0, 9, 0) },
+          world: SCENE.world,
+          sun: SCENE.sun,
+          bloom: SCENE.bloom,
+          background: SCENE.background,
+          camera: { distance: SCENE.camera.distance, fov: SCENE.camera.fov },
         })
         engineRef.current = engine
         await engine.init()
+        engine.setCameraAlpha(SCENE.camera.alpha)
+        engine.setCameraBeta(SCENE.camera.beta)
         // Stage first — ground and render loop up before model bytes arrive,
         // so the page opens on the scene instead of a blocked load.
-        // Ground: teal-600 #0d9488 in linear light.
         engine.addGround({
-          diffuseColor: new Vec3(0.004, 0.296, 0.246),
-          gridLineColor: new Vec3(0.6, 0.95, 0.88),
-          opacity: 0.4,
+          ...SCENE.ground,
+          shadowSoftness: SCENE.sunSoftness,
         })
         // IK stays ON: the exported VMD carries per-chain IK-disable frames and
         // engine 0.27 honors them. Physics on too — seeks call resetPhysics so
@@ -241,6 +295,7 @@ export default function Home() {
         setLoading(false)
         engine.runRenderLoop()
         engine.setOutlineEnabled(true)
+        engine.setOutlineWidth(1)
         if (USE_DEFAULT_ASSETS) {
           const model = await engine.loadModel(
             DEFAULT_MODEL_KEY,
@@ -249,6 +304,7 @@ export default function Home() {
           // Hidden until styled — the reveal wears the intended look.
           engine.setModelTransform(DEFAULT_MODEL_KEY, { visible: false })
           modelRef.current = model
+          followModel(engine, model)
           await engine.autoStyleGroups(DEFAULT_MODEL_KEY, REZE_STYLE_OVERRIDES)
           engine.setModelTransform(DEFAULT_MODEL_KEY, { visible: true })
         }
@@ -429,7 +485,7 @@ export default function Home() {
       )}
       {loading && !engineError && <Loading loading={loading} />}
 
-      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full touch-none z-1 bg-[#46ecd5]" />
+      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full touch-none z-1 bg-[#f3e8ff]" />
 
       {/* Transport (wrapper spans the width — let clicks pass through to what's under it) */}
       {!loading && !engineError && (
